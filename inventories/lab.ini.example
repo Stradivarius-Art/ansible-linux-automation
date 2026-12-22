@@ -1,0 +1,5 @@
+[proxy]
+proxy-node ansible_host=192.168.56.10 ansible_user=proxy_vm
+
+[web]
+web-node ansible_host=192.168.56.11 ansible_user=web
