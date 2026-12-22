@@ -27,10 +27,12 @@
 
 ### План ресурсов VM
 
-| VM | CPU | RAM | Диск |
-|---|---:|---:|---:|
-| `proxy` | 2 vCPU | 2 GB | 20 GB, динамический |
-| `web` | 2 vCPU | 2 GB | 20 GB, динамический |
+| Узел / имя VM в VirtualBox | Hostname Ubuntu | CPU | RAM | Диск |
+|---|---|---:|---:|---:|
+| `proxy_vm` | `proxy` | 2 vCPU | 2 GB | 20 GB, динамический |
+| `web_vm` | `web` | 2 vCPU | 2 GB | 20 GB, динамический |
+
+Имя VM в интерфейсе VirtualBox может отличаться от hostname Ubuntu и имени узла в Ansible. Для первой VM в VirtualBox используем `proxy_vm`, а в Ubuntu и Ansible — `proxy`.
 
 Гостевая ОС: Ubuntu Server 24.04.5 LTS (ISO `ubuntu-24.04.5-live-server-amd64.iso`).
 
