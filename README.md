@@ -27,10 +27,10 @@ Host-only-сеть VirtualBox: `vboxnet0`, подсеть `192.168.56.0/24`.
 
 ### План ресурсов VM
 
-| Узел / имя VM в VirtualBox | Hostname Ubuntu | Пользователь Ubuntu для SSH | Имя в Ansible inventory | CPU | RAM | Диск |
+| Имя VM в VirtualBox | Hostname Ubuntu | Пользователь Ubuntu для SSH | Имя в Ansible inventory | CPU | RAM | Диск |
 |---|---|---|---|---:|---:|---:|
 | `proxy` | `proxy-vm` | `proxy_vm` | `proxy` | 2 vCPU | 2 GB | 20 GB, динамический |
-| `web_vm` | `web` | `web` | `web` | 2 vCPU | 2 GB | 20 GB, динамический |
+| `web` | `web` | `web` | `web` | 2 vCPU | 2 GB | 20 GB, динамический |
 
 Имя VM в интерфейсе VirtualBox, hostname Ubuntu, имя пользователя и имя узла в Ansible — независимые значения. Для первой VM используем `proxy` в VirtualBox, `proxy-vm` как hostname, `proxy_vm` для SSH-входа и `proxy` как имя узла в inventory. Ansible подключится к IP-адресу, поэтому hostname не обязан совпадать с именем узла. Пользователь должен иметь права `sudo`.
 
@@ -68,5 +68,6 @@ Host-only-сеть VirtualBox: `vboxnet0`, подсеть `192.168.56.0/24`.
 - [x] Создана первая VM в VirtualBox (`proxy`), установлена Ubuntu Server 24.04.5 LTS.
 - [x] На VM `proxy` включены адаптеры NAT и Host-only; настроен статический Host-only IP `192.168.56.10/24`.
 - [x] Проверена связь между хостом и VM `proxy` через ping.
-- [ ] Создать и настроить VM `web` с Host-only IP `192.168.56.11/24`.
+- [x] Создана VM `web` в VirtualBox и установлена Ubuntu Server 24.04.5 LTS.
+- [ ] Проверить адаптеры VM `web`, настроить Host-only IP `192.168.56.11/24` и проверить связь с хостом.
 - [ ] Настроить SSH-доступ и Ansible на хосте.
