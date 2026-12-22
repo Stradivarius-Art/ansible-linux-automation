@@ -11,6 +11,7 @@ id_ed25519
 ansible.cfg.local
 *.retry
 .vault_pass
+/inventories/lab.ini
 
 # Virtual machines and local state
 *.vdi
