@@ -1,0 +1,47 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt: 
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false
+
+- name: Install Docker and Docker SDK for Python
+  ansible.builtin.apt: 
+    name: 
+      - docker.io
+      - python3-docker
+    state: present
+
+- name: Ensure Docker service is enabled and running
+  ansible.builtin.systemd_service:
+    name: docker 
+    state: started
+    enabled: true 
+
+- name: Create site directory
+  ansible.builtin.file: 
+    path: "{{ site_root }}"
+    state: directory
+    owner: root 
+    group: root 
+    mode: "0755"
+
+- name: Render site page
+  ansible.builtin.template:
+    src: index.html.j2 
+    dest: "{{ site_root }}/index.html"
+    owner: root 
+    group: root 
+    mode: "0644"
+
+- name: Run site container
+  community.docker.docker_container:
+    name: "{{ site_container_name }}"
+    image: "{{ site_image }}"
+    state: started
+    pull: missing
+    restart_policy: unless-stopped
+    ports:
+      - "{{ site_port }}:80"
+    volumes:
+      - "{{ site_root }}:/usr/share/nginx/html:ro"

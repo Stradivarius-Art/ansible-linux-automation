@@ -1,0 +1,39 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false
+
+- name: Install Nginx
+  ansible.builtin.apt:
+    name: nginx 
+    state: present
+
+- name: Ensure Nginx is enabled and running
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Render Nginx site configuration
+  ansible.builtin.template:
+    src: lab-site.conf.j2
+    dest: "/etc/nginx/sites-available/{{ nginx_site_name }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Validate Nginx configuration
+
+- name: Enable Nginx site configuration
+  ansible.builtin.file: 
+    src: "/etc/nginx/sites-available/{{ nginx_site_name }}.conf"
+    dest: "/etc/nginx/sites-enabled/{{ nginx_site_name }}.conf"
+    state: link
+  notify: Validate Nginx configuration
+
+- name: Disable defaultNginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent 
+  notify: Validate Nginx configuration

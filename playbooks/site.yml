@@ -1,0 +1,39 @@
+---
+- name: Configure web server
+  hosts: web
+  become: true
+  vars_prompt:
+    - name: ansible_become_password
+      prompt: "sudo password for web"
+      private: true
+  roles:
+    - web
+
+- name: Configure proxy server
+  hosts: proxy
+  become: true
+  vars_prompt:
+    - name: ansible_become_password
+      prompt: "sudo password for proxy_vm"
+      private: true
+  roles: 
+    - proxy
+
+- name: Verify site through proxy
+  hosts: proxy
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Request site through Nginx proxy
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ proxy_http_port }}/"
+        return_content: true
+      register: site_response
+
+    - name: Verify HTTP status and site version
+      ansible.builtin.assert:
+        that:
+          - site_response.status == 200
+          - "'Версия: <strong>' ~ site_version ~ '</strong>' in site_response.content"
+        success_msg: "Сайт доступен через прокси: HTTP {{ site_response.status }}, версия {{ site_version }}"
+        fail_msg: "Проверка не пройдена: HTTP {{ site_response.status }}"
