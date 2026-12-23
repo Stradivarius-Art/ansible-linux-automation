@@ -28,12 +28,23 @@
       ansible.builtin.uri:
         url: "http://127.0.0.1:{{ proxy_http_port }}/"
         return_content: true
-      register: site_response
+      register: site_responses
+      loop: "{{ range(0, (site_instance_count | int) * 2) | list }}"
 
-    - name: Verify HTTP status and site version
+    - name: Calculate response checks
+      ansible.builtin.set_fact:
+        response_count: "{{ site_responses.results | length }}"
+        ok_count: "{{ site_responses.results | map(attribute='status') | select('equalto', 200) | list | length }}"
+        version_matches: "{{ site_responses.results | map(attribute='content') | select('search', 'Версия: <strong>' ~ site_active_version ~ '</strong>') | list | length }}"
+        response_bodies: "{{ site_responses.results | map(attribute='content') | join('\n') }}"
+        expected_instances: "{{ range(1, (site_instance_count | int) + 1) | map('string') | map('regex_replace', '^', site_container_prefix ~ '-') | list }}"
+
+    - name: Verify HTTP status, version and load distribution
       ansible.builtin.assert:
         that:
-          - site_response.status == 200
-          - "'Версия: <strong>' ~ site_version ~ '</strong>' in site_response.content"
-        success_msg: "Сайт доступен через прокси: HTTP {{ site_response.status }}, версия {{ site_version }}"
-        fail_msg: "Проверка не пройдена: HTTP {{ site_response.status }}"
+          - response_count | int == (site_instance_count | int) * 2
+          - ok_count | int == response_count | int
+          - version_matches | int == response_count | int
+          - expected_instances | reject('in', response_bodies) | list | length == 0
+        success_msg: "Сайт доступен через прокси: HTTP 200, версия {{ site_active_version }}, экземпляры: {{ expected_instances | join(', ') }}"
+        fail_msg: "Проверка не пройдена: ответов {{ response_count }}, OK {{ ok_count }}, версия совпала {{ version_matches }}, ожидались экземпляры {{ expected_instances | join(', ') }}"

@@ -2,11 +2,12 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Учебный сайт — {{ site_version }}</title>
+  <title>Учебный сайт — {{ site_active_version }}</title>
 </head>
 <body>
   <h1>Учебный сайт</h1>
-  <p>Версия: <strong>{{ site_version }}</strong></p>
+  <p>Версия: <strong>{{ site_active_version }}</strong></p>
   <p>Сервер: <strong>{{ ansible_facts['hostname'] }}</strong></p>
+  <p>Экземпляр: <strong>{{ site_container_prefix }}-{{ ansible_loop.index }}</strong></p>
 </body>
 </html>
