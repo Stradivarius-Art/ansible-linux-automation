@@ -1,0 +1,4 @@
+---
+site_container_name: lab-site
+site_image: "nginx:1.28-alpine"
+site_root: /opt/lab-site

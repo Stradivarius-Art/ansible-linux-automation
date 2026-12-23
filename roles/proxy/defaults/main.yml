@@ -1,0 +1,4 @@
+---
+proxy_backend_host: "192.168.56.11"
+proxy_backend_port: "{{ site_port }}"
+nginx_site_name: lab-site

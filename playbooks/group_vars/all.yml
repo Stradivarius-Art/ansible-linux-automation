@@ -1,0 +1,4 @@
+---
+site_version: "1.0.0"
+site_port: 8080
+proxy_http_port: 80
