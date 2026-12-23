@@ -1,10 +1,16 @@
+upstream lab_backend {
+{% for port in site_ports %}
+    server {{ proxy_backend_host }}:{{ port }};
+{% endfor %}
+}
+
 server {
     listen {{ proxy_http_port }} default_server;
     listen [::]:{{ proxy_http_port }} default_server;
     server_name _;
 
     location / {
-        proxy_pass http://{{ proxy_backend_host }}:{{ proxy_backend_port }};
+        proxy_pass http://lab_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

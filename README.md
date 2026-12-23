@@ -6,7 +6,7 @@
 
 - **Хост Ubuntu** — управляющий узел Ansible.
 - **`proxy`** — виртуальная машина с Nginx, принимает HTTP-запросы и проксирует их на веб-сервер.
-- **`web`** — виртуальная машина с Docker и контейнером учебного сайта.
+- **`web`** — виртуальная машина с Docker и двумя контейнерами учебного сайта.
 
 ### Учебная сеть
 
@@ -74,7 +74,7 @@ ansible proxy-node -m command -a 'id' -b -K
 │   └── lab.ini              # локальный inventory, не хранится в Git
 ├── playbooks/
 │   ├── group_vars/
-│   │   └── all.yml          # общие переменные: версия, порты
+│   │   └── all.yml          # общие переменные: версии, порты, число экземпляров
 │   └── site.yml             # общий playbook для web, proxy и проверки
 └── roles/
     ├── web/
@@ -94,7 +94,7 @@ ansible proxy-node -m command -a 'id' -b -K
 
 1. **Configure web server** (`hosts: web`) — применяет роль `web`.
 2. **Configure proxy server** (`hosts: proxy`) — применяет роль `proxy`.
-3. **Verify site through proxy** (`hosts: proxy`) — выполняет GET-запрос на `127.0.0.1` через Nginx и проверяет код ответа `200` и наличие на странице строки `Версия: <strong>{{ site_version }}</strong>`.
+3. **Verify site through proxy** (`hosts: proxy`) — выполняет `site_instance_count * 2` GET-запросов на `127.0.0.1` через Nginx и проверяет, что все ответы имеют код `200`, в каждом есть строка `Версия: <strong>{{ site_active_version }}</strong>`, а среди ответов встречаются все экземпляры `lab-site-1`, `lab-site-2`, … Это подтверждает и доступность сайта, и работу балансировки.
 
 Каждый play с `become: true` содержит свой `vars_prompt` для переменной `ansible_become_password`, поэтому Ansible запрашивает sudo-пароль отдельно для `web` и для `proxy` — это нужно, потому что пароли пользователей `web` и `proxy_vm` разные. При запуске не используется `-K`: он запрашивает один пароль на все хосты.
 
@@ -102,28 +102,46 @@ ansible proxy-node -m command -a 'id' -b -K
 
 - Устанавливает пакеты `docker.io` и `python3-docker` (Docker SDK для модуля `community.docker.docker_container`).
 - Включает и запускает службу `docker`.
-- Создаёт каталог `/opt/lab-site` и генерирует в нём `index.html` из шаблона `index.html.j2`: версия сайта (`site_version`) и имя сервера (`ansible_facts['hostname']`).
-- Запускает контейнер `nginx:1.28-alpine` с политикой `unless-stopped`, портом `8080:80` и каталогом `/opt/lab-site`, смонтированным в `/usr/share/nginx/html` только на чтение.
+- Для каждого порта из `site_ports` (по умолчанию `8080`, `8081`) создаёт каталог `/opt/lab-site/<порт>` и генерирует в нём `index.html` из шаблона `index.html.j2`: активная версия сайта (`site_active_version`), имя сервера (`ansible_facts['hostname']`) и имя экземпляра (`lab-site-1`, `lab-site-2`, …).
+- Удаляет устаревший одиночный контейнер `lab-site` (на случай перехода со старой версии стенда).
+- Запускает по контейнеру `nginx:1.28-alpine` на каждый порт: `lab-site-1` на `8080:80`, `lab-site-2` на `8081:80` и т. д. Политика `unless-stopped`, каталог экземпляра смонтирован в `/usr/share/nginx/html` только на чтение.
 
-Каталог монтируется целиком, а не отдельный файл: при обновлении `index.html` Ansible заменяет файл (другой inode), и контейнер видит новый файл без пересоздания.
+Каталог экземпляра монтируется целиком, а не отдельный файл: при обновлении `index.html` Ansible заменяет файл (другой inode), и контейнер видит новый файл без пересоздания. Имена контейнеров строятся из `site_container_prefix` и номера итерации, поэтому при увеличении `site_instance_count` автоматически добавляются новые контейнеры и каталоги.
 
 ### Роль `proxy`
 
 - Устанавливает пакет `nginx`.
 - Включает и запускает службу `nginx`.
-- Генерирует `/etc/nginx/sites-available/lab-site.conf` из шаблона `lab-site.conf.j2`: в конфиг подставляются порт прокси (`proxy_http_port`), адрес и порт бэкенда (`proxy_backend_host`, `proxy_backend_port` → `site_port`).
+- Генерирует `/etc/nginx/sites-available/lab-site.conf` из шаблона `lab-site.conf.j2`: в конфиг подставляются порт прокси (`proxy_http_port`), адрес бэкенда (`proxy_backend_host`) и список портов (`site_ports`). Каждый порт попадает в `upstream lab_backend`, а `location /` проксирует запросы на `http://lab_backend`. Nginx распределяет запросы между экземплярами по кругу (round-robin).
 - Создаёт симлинк в `/etc/nginx/sites-enabled/lab-site.conf` и удаляет `/etc/nginx/sites-enabled/default`.
-- На изменения конфига вызывает handler `Validate Nginx configuration` (`nginx -t`), который только при успехе уведомляет handler `Reload Nginx` (`state: reloaded`). Если проверка не прошла, playbook падает, а работающий Nginx не перезагружается.
+- На изменения конфига вызывает handler `Validate Nginx configuration` (`nginx -t`), который только при успехе уведомляет handler `Reload Nginx` (`state: reloaded`). Если проверка не прошла, playbook падает, а работающий Nginx не перезагружается. Handler валидации должен завершаться со статусом `changed` (`changed_when: true`), иначе он не уведомит следующий handler и reload не выполнится.
+
+Если конфиг на `proxy` был изменён вручную, при следующем запуске задача `Render Nginx site configuration` перезапишет файл из шаблона, после чего сработают `Validate Nginx configuration` и `Reload Nginx` — конфигурация восстановится.
 
 ### Переменные
 
 Общие переменные лежат в `playbooks/group_vars/all.yml`:
 
 ```yaml
-site_version: "1.0.0"
-site_port: 8080
-proxy_http_port: 80
+site_version: "1.1.0"            # текущая версия сайта
+site_previous_version: "1.0.0"   # версия для отката
+site_rollback: false             # true — показать site_previous_version
+site_port: 8080                  # первый порт экземпляров
+site_instance_count: 2           # число экземпляров и контейнеров
+proxy_http_port: 80              # порт Nginx на proxy
 ```
+
+Вычисляемые переменные:
+
+```yaml
+site_container_prefix: lab-site
+site_active_version: "{{ site_previous_version if (site_rollback | bool) else site_version }}"
+site_ports: "{{ range(site_port | int, (site_port | int) + (site_instance_count | int)) | list }}"
+```
+
+- `site_active_version` используется в шаблоне страницы и в HTTP-проверке. Поэтому версия на странице и ожидаемая версия в проверке всегда совпадают.
+- `site_ports` — список портов экземпляров: при `site_port: 8080` и `site_instance_count: 2` это `[8080, 8081]`. Он используется и в роли `web`, и в шаблоне Nginx на `proxy`.
+- `site_container_prefix` вынесен в `group_vars`, потому что его использует проверочный play, где роль `web` не подключена и её `defaults` не видны.
 
 Версию можно изменить на один запуск без правки файлов:
 
@@ -131,7 +149,13 @@ proxy_http_port: 80
 ansible-playbook playbooks/site.yml -e "site_version=1.1.0"
 ```
 
-Чтобы версия сохранилась, измени `site_version` в `playbooks/group_vars/all.yml`.
+Откат на предыдущую версию на один запуск:
+
+```bash
+ansible-playbook playbooks/site.yml -e "site_rollback=true"
+```
+
+После отката меняется только содержимое страниц на `web`; конфиг Nginx на `proxy` не меняется (`changed=0`), потому что порты и upstream остаются прежними. Чтобы закрепить откат или выкатить новую версию, правь `site_previous_version` и `site_version` в `playbooks/group_vars/all.yml`: `site_previous_version` — версия, на которую откатываемся, `site_rollback` — переключатель отката.
 
 ## Запуск
 
@@ -157,6 +181,11 @@ curl http://192.168.56.10/
 - **Смена версии** (`-e "site_version=1.1.0"`): на `web-node` изменился только `Render site page` (`changed=1`), на `proxy-node` — `changed=0`, то есть конфиг Nginx не менялся; `curl http://192.168.56.10/` вернул страницу с версией `1.1.0` и сервером `web`.
 - **Запуск без `-e`:** страница вернулась к версии `1.0.0` из `group_vars/all.yml`; `proxy-node` — `changed=0`, HTTP-проверка прошла.
 - **Проверка `nginx -t` до reload:** при ошибке в шаблоне (например, `listen [::]80` вместо `listen [::]:80`) handler валидации падал до перезагрузки, а старый Nginx продолжал работать.
+- **Два экземпляра и балансировка:** на `web-node` созданы каталоги и страницы `/opt/lab-site/8080/index.html` и `/opt/lab-site/8081/index.html`, запущены контейнеры `lab-site-1` (порт `8080`) и `lab-site-2` (порт `8081`), старый контейнер `lab-site` удалён. В конфиге Nginx появился `upstream lab_backend` с двумя серверами. Четыре запроса подряд через прокси вернули экземпляры по очереди: `lab-site-1`, `lab-site-2`, `lab-site-1`, `lab-site-2`. HTTP-проверка прошла: HTTP 200, версия `1.1.0`, экземпляры `lab-site-1`, `lab-site-2`.
+- **Повторный запуск после изменений:** `proxy-node` — `changed=0`, `web-node` — `changed=0`, handlers не запускались, HTTP-проверка прошла.
+- **Откат версии** (`-e "site_rollback=true"`): на `web-node` изменилась только перерисовка двух страниц (`changed=1`), на `proxy-node` — `changed=0`; HTTP-проверка прошла с версией `1.0.0`, `curl http://192.168.56.10/` вернул `Версия: 1.0.0`.
+- **Возврат к текущей версии:** обычный запуск без `-e` вернул версию `1.1.0` (`web-node changed=1`, `proxy-node changed=0`).
+- **Исправление ручной правки конфига прокси:** после изменения `/etc/nginx/sites-available/lab-site.conf` руками запуск playbook перезаписал файл из шаблона (`Render Nginx site configuration` — `changed`), выполнились handler'ы `Validate Nginx configuration` и `Reload Nginx` (на `proxy-node` — `changed=3`), сайт снова отвечал HTTP 200.
 
 ## Цели и критерии готовности
 
@@ -196,3 +225,6 @@ curl http://192.168.56.10/
 - [x] Повторный запуск дал `changed=0` на обоих узлах.
 - [x] Проверено изменение версии сайта через `site_version`: страница обновляется, конфиг Nginx не меняется.
 - [x] README дополнен инструкциями по запуску и результатами проверок.
+- [x] Добавлена поддержка нескольких экземпляров сайта и балансировка через `upstream` в Nginx.
+- [x] Проверен откат версии сайта через `site_rollback` и `site_previous_version`.
+- [x] Проверено автоматическое исправление ручной правки конфига прокси с перезагрузкой Nginx.

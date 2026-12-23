@@ -19,29 +19,43 @@
     enabled: true 
 
 - name: Create site directory
-  ansible.builtin.file: 
-    path: "{{ site_root }}"
+  ansible.builtin.file:
+    path: "{{ site_root }}/{{ item }}"
     state: directory
-    owner: root 
-    group: root 
+    owner: root
+    group: root
     mode: "0755"
+  loop: "{{ site_ports }}"
 
 - name: Render site page
   ansible.builtin.template:
-    src: index.html.j2 
-    dest: "{{ site_root }}/index.html"
-    owner: root 
-    group: root 
+    src: index.html.j2
+    dest: "{{ site_root }}/{{ item }}/index.html"
+    owner: root
+    group: root
     mode: "0644"
+  loop: "{{ site_ports }}"
+  loop_control:
+    extended: true
+    label: "{{ site_container_prefix }}-{{ ansible_loop.index }} (port {{ item }})"
 
-- name: Run site container
+- name: Remove legacy single site container
   community.docker.docker_container:
-    name: "{{ site_container_name }}"
+    name: "{{ site_container_prefix }}"
+    state: absent
+
+- name: Run site containers
+  community.docker.docker_container:
+    name: "{{ site_container_prefix }}-{{ ansible_loop.index }}"
     image: "{{ site_image }}"
     state: started
     pull: missing
     restart_policy: unless-stopped
     ports:
-      - "{{ site_port }}:80"
+      - "{{ item }}:80"
     volumes:
-      - "{{ site_root }}:/usr/share/nginx/html:ro"
+      - "{{ site_root }}/{{ item }}:/usr/share/nginx/html:ro"
+  loop: "{{ site_ports }}"
+  loop_control:
+    extended: true
+    label: "{{ site_container_prefix }}-{{ ansible_loop.index }} (port {{ item }})"
